@@ -218,7 +218,9 @@ class LayerwiseFlowmatchingActionHead(nn.Module):
     ):
         super().__init__()
         config = full_config.framework.action_model
-        self.hidden_size = config.hidden_size
+        print("config:",config)
+        # self.hidden_size = config.hidden_size
+        self.hidden_size = 2048
 
         action_model_cfg = full_config.framework.action_model.DiTConfig
         self.input_embedding_dim = action_model_cfg["input_embedding_dim"]
@@ -301,6 +303,10 @@ class LayerwiseFlowmatchingActionHead(nn.Module):
         # Encode timesteps
         temb = self.model.timestep_encoder(t_discretized)
 
+        print("state_features.shape:",state_features.shape)
+        print("future_tokens.shape:",future_tokens.shape)
+        print("action_features.shape:",action_features.shape)
+
         # Layerwise cross-attention with vl_embs
         model_output = sa_embs
         for layer_idx, layer in enumerate(self.model.transformer_blocks):
@@ -364,6 +370,10 @@ class LayerwiseFlowmatchingActionHead(nn.Module):
                 if state_features is not None
                 else torch.cat((future_tokens, action_features), dim=1)
             )
+
+            print("state_features.shape:",state_features.shape)
+            print("future_tokens.shape:",future_tokens.shape)
+            print("action_features.shape:",action_features.shape)
 
             # Encode timestep
             temb = self.model.timestep_encoder(timesteps_tensor)

@@ -33,6 +33,7 @@ from omegaconf import OmegaConf
 from tqdm import tqdm
 from transformers import AutoProcessor, get_scheduler
 
+from starVLA.dataloader.json_vla_dataset import get_data_loader
 # Local Modules
 from starVLA.training.trainer_utils.trainer_tools import normalize_dotlist_args
 from starVLA.model.framework import build_framework
@@ -188,13 +189,13 @@ class VLATrainer(TrainerUtils):
         )
 
     def _init_wandb(self):
-        """initialize Weights & Biases"""
+        """initialize Wandb"""
         if self.accelerator.is_main_process:
             wandb.init(
                 name=self.config.run_id,
                 dir=os.path.join(self.config.output_dir, "wandb"),
                 project=self.config.wandb_project,
-                entity=self.config.wandb_entity,
+                # entity=self.config.wandb_entity,
                 group="vla-train",
             )
 
@@ -252,19 +253,21 @@ class VLATrainer(TrainerUtils):
     def _create_data_iterators(self):
         """create data iterators"""
         self.vla_iter = iter(self.vla_train_dataloader)
-        # self.vlm_iter = iter(self.vlm_train_dataloader)
 
     def _get_next_batch(self):
         """get next batch (automatically handle data loop)"""
         try:
             batch_vla = next(self.vla_iter)
         except StopIteration:
-            if not hasattr(self, "vla_epoch_count"):
-                self.vla_epoch_count = 0
-            self.vla_iter, self.vla_epoch_count = TrainerUtils._reset_dataloader(
-                self.vla_train_dataloader, self.vla_epoch_count
-            )
+            print("except StopIteration")
+            time1 = time.time()
+            self.vla_train_dataloader = get_data_loader(self.config)
+            self.vla_iter = iter(self.vla_train_dataloader)
+            ts = time.time() - time1
+            print("ts:",ts)
             batch_vla = next(self.vla_iter)
+            ts = time.time() - time1
+            print("get new batch_vla ts:",ts)
 
         return batch_vla
 
@@ -281,11 +284,16 @@ class VLATrainer(TrainerUtils):
             range(self.config.trainer.max_train_steps), disable=not self.accelerator.is_local_main_process
         )
 
+        # print("model:",self.model)
+
         # main training loop
         while self.completed_steps < self.config.trainer.max_train_steps:
             # get data batch
             t_start_data = time.perf_counter()
             batch_vla = self._get_next_batch()
+
+            # print("batch_vla:",batch_vla)
+
             t_end_data = time.perf_counter()
 
             # execute training step
@@ -341,16 +349,20 @@ class VLATrainer(TrainerUtils):
 
             examples = self._get_next_batch()
 
-            score = 0.0
-            num_samples = len(examples)
+            print("examples:",examples)
 
-            batch_images = [example["image"] for example in examples]
-            instructions = [example["lang"] for example in examples]  # [B, str]
-            actions = [example["action"] for example in examples]  # label
+            score = 0.0
+            num_samples = len(examples["image"])
+
+            batch_images = examples["image"]
+            instructions = examples["lang"]
+            actions = examples["action"]
+            state = examples["state"]
+            reward = examples["reward"]
 
             # Predict actions using the model
             output_dict = self.model.predict_action(
-                batch_images=batch_images, instructions=instructions, use_ddim=True, num_ddim_steps=20
+                batch_images=batch_images, instructions=instructions, state = state ,reward = reward,use_ddim=True, num_ddim_steps=20
             )
 
             normalized_actions = output_dict["normalized_actions"]  # B, T, D
@@ -382,13 +394,16 @@ class VLATrainer(TrainerUtils):
 
             # VLA task forward propagation
             with torch.autocast("cuda", dtype=torch.bfloat16):
+                time1 = time.time()
                 output_dict = self.model.forward(batch_vla)
+                time2 = time.time() 
 
                 action_loss = output_dict["action_loss"]
                 total_loss = action_loss
 
             # VLA backward propagation
             self.accelerator.backward(total_loss)
+            time3 = time.time()
 
             # gradient clipping
             if self.config.trainer.gradient_clipping is not None:
@@ -396,6 +411,7 @@ class VLATrainer(TrainerUtils):
 
             # optimizer step
             self.optimizer.step()
+            time4 = time.time()
             self.lr_scheduler.step()
 
         return {
@@ -427,7 +443,8 @@ def main(cfg) -> None:
     # build model
     vla = build_framework(cfg)
     # prepare data
-    vla_train_dataloader = prepare_data(cfg=cfg, accelerator=accelerator, output_dir=output_dir)
+    #vla_train_dataloader = prepare_data(cfg=cfg, accelerator=accelerator, output_dir=output_dir)
+    vla_train_dataloader = get_data_loader(cfg)
 
     # set optimizer and scheduler
     optimizer, lr_scheduler = setup_optimizer_and_scheduler(model=vla, cfg=cfg)
@@ -461,9 +478,13 @@ if __name__ == "__main__":
 
     # Load YAML config & Convert CLI overrides to dotlist config
     cfg = OmegaConf.load(args.config_yaml)
+    # print("Loading config from:", args.config_yaml)
+    # print("Initial Config:", cfg)
     dotlist = normalize_dotlist_args(clipargs)  # Normalize CLI args to dotlist format
     cli_cfg = OmegaConf.from_dotlist(dotlist)
+    # print("CLI Config Overrides:", cli_cfg)
     cfg = OmegaConf.merge(cfg, cli_cfg)
+    # print("Merged Config:", cfg)
 
     # if cfg.is_debug:
     if cfg.is_debug and dist.is_initialized() and dist.get_rank() == 0:

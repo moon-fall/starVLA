@@ -28,11 +28,8 @@ import torch.nn.functional as F
 import numpy as np
 from PIL import Image
 
-
-
 from starVLA.training.trainer_utils import initialize_overwatch
 from starVLA.model.tools import FRAMEWORK_REGISTRY
-
 
 logger = initialize_overwatch(__name__)
 
@@ -112,17 +109,27 @@ class Qwenvl_OFT(baseframework):
             dict:
                 action_loss (torch.Tensor): Scalar diffusion noise prediction loss.
         """
-        batch_images = [example["image"] for example in examples]  #  [B，[PLT]]
-        instructions = [example["lang"] for example in examples]  # [B, str]
-        actions = [example["action"] for example in examples]  # label [B， len, 7]
+        batch_images = examples["image"]
+        instructions = examples["lang"]
+        actions = examples["action"]
+        state = examples["state"]
         
         # step 0: add special action token to instruction
+        # print("self.chunk_len:",self.chunk_len)
         action_tokens = self.action_token* self.chunk_len #can't add " " between two tokens, otherwise will be tokenized to multiple tokens
         prompt_suffix = f" Please predict the next {self.chunk_len} robot actions: <action>{action_tokens}<action>."
         instructions = [instruction + prompt_suffix for instruction in instructions]
 
-        # Step 1: QWenVL input format
+        # Step 1: QWenVL inself.chunk_lent format
         qwen_inputs = self.qwen_vl_interface.build_qwenvl_inputs(images=batch_images, instructions=instructions)
+
+        # print("qwen_inputs:", qwen_inputs)
+
+        # print("qwen_inputs['input_ids'].shape:", qwen_inputs['input_ids'].shape)
+        # print("qwen_inputs['attention_mask'].shape:", qwen_inputs['attention_mask'].shape)
+        # print("qwen_inputs['pixel_values'].shape:", qwen_inputs['pixel_values'].shape)
+        # print("qwen_inputs['image_grid_thw'].shape:", qwen_inputs['image_grid_thw'].shape)
+
         with torch.autocast("cuda", dtype=torch.bfloat16):
             qwenvl_outputs = self.qwen_vl_interface(
                 **qwen_inputs,
@@ -139,7 +146,7 @@ class Qwenvl_OFT(baseframework):
             input_ids = qwen_inputs.get("input_ids", None)
             action_queries = self._gather_action_token_embeddings(last_hidden, input_ids, action_token_id=self.action_token_id)  # [B, chunk_len, H]
             pred_actions = self.action_model.predict_action(action_queries)  # (B, chunk_len, action_dim)
-
+            
             # 标签对齐：取最后 chunk_len 段
             actions = torch.tensor(
                 np.array(actions), device=pred_actions.device, dtype=pred_actions.dtype
@@ -189,6 +196,7 @@ class Qwenvl_OFT(baseframework):
 
         # Step 1: QWenVL input format
         qwen_inputs = self.qwen_vl_interface.build_qwenvl_inputs(images=batch_images, instructions=instructions)
+
         with torch.autocast("cuda", dtype=torch.bfloat16):
             qwenvl_outputs = self.qwen_vl_interface(
                 **qwen_inputs,

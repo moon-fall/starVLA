@@ -99,15 +99,22 @@ class Qwen_PI(baseframework):
             dict:
                 action_loss (torch.Tensor): Scalar diffusion noise prediction loss.
         """
-        batch_images = [example["image"] for example in examples]  #  [B，[PLT]]
-        instructions = [example["lang"] for example in examples]  # [B, str]
-        actions = [example["action"] for example in examples]  # label [B， len, 7]
+
+        print("examples:",examples)
+
+        # batch_images = [example["image"] for example in examples]  #  [B，[PLT]]
+        # instructions = [example["lang"] for example in examples]  # [B, str]
+        # actions = [example["action"] for example in examples]  # label [B， len, 7]
         
-        state = [example["state"] for example in examples] if "state" in examples[0] else None  # [B, 1, state_dim]
-        
+        # state = [example["state"] for example in examples] if "state" in examples[0] else None  # [B, 1, state_dim]
+        batch_images = examples["image"]
+        instructions = examples["lang"]
+        actions = examples["action"]
+        state = examples["state"]
 
         # Step 1: QWenVL input format
         qwen_inputs = self.qwen_vl_interface.build_qwenvl_inputs(images=batch_images, instructions=instructions)
+        print("qwen_inputs:",qwen_inputs)
         with torch.autocast("cuda", dtype=torch.bfloat16):
             qwenvl_outputs = self.qwen_vl_interface(
                 **qwen_inputs,

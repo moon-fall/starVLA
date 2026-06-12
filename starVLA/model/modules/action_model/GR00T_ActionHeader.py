@@ -302,6 +302,10 @@ class FlowmatchingActionHead(nn.Module):
         sa_embs = torch.cat((state_features, future_tokens, action_features), dim=1) \
             if state_features is not None else torch.cat((future_tokens, action_features), dim=1)
 
+        # print("state_features.shape:",state_features.shape)
+        # print("future_tokens.shape:",future_tokens.shape)
+        # print("action_features.shape:",action_features.shape)
+
         # Join VLM features with state and action embedding along sequence dimension.
         model_output = self.model(
             hidden_states=sa_embs,

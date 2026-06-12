@@ -447,8 +447,10 @@ class SingleFrankaRobotiqDeltaEefDataConfig:
 
 class Libero4in1DataConfig:
     video_keys = [
-        "video.primary_image",
-        "video.wrist_image",
+        # "video.primary_image",
+        # "video.wrist_image",
+        "video.image",
+        "video.wrist_image"
     ]
     
     state_keys = [
@@ -458,7 +460,7 @@ class Libero4in1DataConfig:
         "state.roll",
         "state.pitch",
         "state.yaw",
-        "state.pad",
+        # "state.pad",
         "state.gripper",
     ]
     action_keys = [

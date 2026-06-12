@@ -7,7 +7,8 @@ import transformers
 from typing import Optional, List
 import copy
 from transformers.modeling_outputs import CausalLMOutputWithPast
-from transformers import Qwen2_5_VLForConditionalGeneration, AutoProcessor
+from transformers import AutoProcessor
+from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLForConditionalGeneration
 from transformers.modeling_outputs import CausalLMOutputWithPast
 from typing import Dict, Optional, List
 from torch.nn.utils.rnn import pad_sequence
@@ -87,7 +88,7 @@ class _QWen_VL_Interface(nn.Module):
 
         model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
             model_id,
-            attn_implementation="flash_attention_2",
+            # attn_implementation="flash_attention_2",
             torch_dtype="auto",
             device_map="cuda",
         )
@@ -111,6 +112,7 @@ class _QWen_VL_Interface(nn.Module):
         output_attentions: Optional[bool] = False,
         output_hidden_states: Optional[bool] = True,
         return_dict: Optional[bool] = True,
+        state_features: Optional[torch.FloatTensor] = None,
         **kwargs,
     ) -> CausalLMOutputWithPast:
         """
@@ -152,6 +154,7 @@ class _QWen_VL_Interface(nn.Module):
                 return_dict=return_dict,
                 past_key_values=past_key_values,
                 inputs_embeds=inputs_embeds,
+                state_features=state_features,
                 **kwargs,
             )
 
@@ -175,7 +178,7 @@ class _QWen_VL_Interface(nn.Module):
             )
         return generation_output
 
-    def build_qwenvl_inputs(self, images, instructions, solutions=None, **kwargs):
+    def build_qwenvl_inputs(self, images, instructions, rewards = None,solutions=None, **kwargs):
         """
         Construct and tokenize multimodal chat-style inputs for Qwen2.5-VL (batched).
 
@@ -262,6 +265,8 @@ class _QWen_VL_Interface(nn.Module):
 
         # image_inputs = list of PIL
         image_inputs, video_inputs = process_vision_info(messages)
+        # print("image_inputes:",image_inputs)
+        print("texts:",texts)
         batch_input = self.processor(text=texts, images=image_inputs, videos=video_inputs, padding=True, return_tensors="pt")
 
 

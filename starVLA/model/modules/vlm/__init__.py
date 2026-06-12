@@ -4,6 +4,7 @@
 def get_vlm_model(config):
 
     vlm_name = config.framework.qwenvl.base_vlm
+    print("vlm_name:",vlm_name)
 
     if "Qwen2.5-VL" in vlm_name:
         from .QWen2_5 import _QWen_VL_Interface 

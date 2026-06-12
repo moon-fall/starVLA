@@ -15,6 +15,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
 from PIL import Image
+import time
 
 
 
@@ -60,6 +61,7 @@ class Qwen_GR00T(baseframework):
         super().__init__()
         self.config = config
         self.qwen_vl_interface = get_vlm_model(config=self.config)
+
         # align dims --> we should put them to config or no?
         self.config.framework.action_model.diffusion_model_cfg.cross_attention_dim = self.qwen_vl_interface.model.config.hidden_size
 
@@ -78,15 +80,23 @@ class Qwen_GR00T(baseframework):
         """
 
         """
-        batch_images = [example["image"] for example in examples]  #  [B，[PLT]]
-        instructions = [example["lang"] for example in examples]  # [B, str]
-        actions = [example["action"] for example in examples]  # label [B， len, 7]
+        # batch_images = [example["image"] for example in examples]  #  [B，[PLT]]
+        # instructions = [example["lang"] for example in examples]  # [B, str]
+        # actions = [example["action"] for example in examples]  # label [B， len, 7]
         
-        state = [example["state"] for example in examples] if "state" in examples[0] else None  # [B, 1, state_dim]
-        
+        # state = [example["state"] for example in examples] if "state" in examples[0] else None  # [B, 1, state_dim]
+
+        batch_images = examples["image"]
+        instructions = examples["lang"]
+        actions = examples["action"]
+        state = examples["state"]
+
+        rewards = examples['reward']
 
         # Step 1: QWenVL input format
-        qwen_inputs = self.qwen_vl_interface.build_qwenvl_inputs(images=batch_images, instructions=instructions)
+        time1 = time.time()
+        qwen_inputs = self.qwen_vl_interface.build_qwenvl_inputs(images=batch_images, instructions=instructions,rewards = rewards)
+        time2 = time.time()
         with torch.autocast("cuda", dtype=torch.bfloat16):
             qwenvl_outputs = self.qwen_vl_interface(
                 **qwen_inputs,
@@ -96,7 +106,7 @@ class Qwen_GR00T(baseframework):
             )
             # last_hidden_state: [B, seq_len, H]
             last_hidden = qwenvl_outputs.hidden_states[-1]   # [B, L, H]
-
+        time3 = time.time()
         # Step 4: Action Expert Forward and Loss
         with torch.autocast("cuda", dtype=torch.float32):
             # 标签对齐：取最后 chunk_len 段
@@ -119,7 +129,7 @@ class Qwen_GR00T(baseframework):
                 state_repeated = state.repeat(repeated_diffusion_steps, 1, 1)
 
             action_loss = self.action_model(last_hidden_repeated, actions_target_repeated, state_repeated)  # (B, chunk_len, action_dim)
-
+        time4 = time.time()
 
 
         return {"action_loss": action_loss}
@@ -130,6 +140,7 @@ class Qwen_GR00T(baseframework):
         batch_images: List[List[Image.Image]],  # Batch of PIL Image list as [view1, view2]
         instructions: List[str],
         state: Optional[np.ndarray] = None,
+        reward: Optional[int] = None,
         **kwargs: str,
     ) -> np.ndarray:
         """
@@ -157,7 +168,7 @@ class Qwen_GR00T(baseframework):
             batch_images = resize_images(batch_images, target_size=train_obs_image_size)
     
         # Step 1: QWenVL input format
-        qwen_inputs = self.qwen_vl_interface.build_qwenvl_inputs(images=batch_images, instructions=instructions)
+        qwen_inputs = self.qwen_vl_interface.build_qwenvl_inputs(images=batch_images, instructions=instructions,rewards = reward)
         with torch.autocast("cuda", dtype=torch.bfloat16):
             qwenvl_outputs = self.qwen_vl_interface(
                 **qwen_inputs,

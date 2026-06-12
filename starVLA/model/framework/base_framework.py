@@ -88,6 +88,7 @@ class baseframework(PreTrainedModel):
         model_config.trainer.pretrained_checkpoint = None
         # FrameworkModel = cls(config=model_config, **kwargs) # TODO find cls by config
         FrameworkModel = build_framework(cfg=model_config)
+        print("FrameworkModel:",FrameworkModel)
         # set for action un-norm
         FrameworkModel.norm_stats = norm_stats
         # Load from Checkpoint (Custom --> should load both *projector* and *llm* weights)
